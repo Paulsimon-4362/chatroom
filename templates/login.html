@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html>
+<head>
+<link rel="stylesheet" href="/static/style.css">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Login</title>
+</head>
+<body>
+
+<div class="auth-wrapper">
+  <div class="auth-box">
+    <h2>LOGIN <span class="cursor">█</span></h2>
+    <form method="POST">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input name="username" placeholder="Username" autocomplete="username">
+      <input name="password" type="password" placeholder="Password" autocomplete="current-password">
+      <button>Enter</button>
+    </form>
+    <a href="/register">No account? Register here</a>
+  </div>
+</div>
+
+</body>
+</html>
