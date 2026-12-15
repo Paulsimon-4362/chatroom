@@ -12,13 +12,22 @@
     <h2>LOGIN <span class="cursor">█</span></h2>
     <form method="POST">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if error %}<p class="auth-error" role="alert">{{ error }}</p>{% endif %}
+      {% if registered %}<p class="auth-ok" role="status">Account created. You can log in now.</p>{% endif %}
       <input name="username" placeholder="Username" autocomplete="username">
-      <input name="password" type="password" placeholder="Password" autocomplete="current-password">
+      <input name="password" type="password" data-pw placeholder="Password" autocomplete="current-password">
+      <label class="show-pw"><input type="checkbox" id="showpw"> Show password</label>
       <button>Enter</button>
     </form>
     <a href="/register">No account? Register here</a>
   </div>
 </div>
+
+<script>
+document.getElementById("showpw").addEventListener("change", e => {
+    document.querySelectorAll("input[data-pw]").forEach(i => { i.type = e.target.checked ? "text" : "password"; });
+});
+</script>
 
 </body>
 </html>

@@ -1,5 +1,5 @@
-from flask import Flask, render_template, request, redirect, url_for, abort, session
-from flask_socketio import SocketIO, send, emit, disconnect
+from flask import Flask, render_template, request, redirect
+from flask_socketio import SocketIO, emit, disconnect
 from flask_login import LoginManager, UserMixin, login_user, login_required, logout_user, current_user
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
@@ -10,6 +10,7 @@ from PIL import Image
 from datetime import datetime
 import sqlite3
 import os
+import re
 import json
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -20,6 +21,7 @@ app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ["SECRET_KEY"]
 app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024  # Limit upload size to 10MB
 app.config["UPLOAD_FOLDER"] = "static/uploads"
+os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
 
 ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp"}
 
@@ -37,7 +39,6 @@ login_manager.login_view = "login"
 limiter = Limiter(get_remote_address, app=app, default_limits=[])
 csrf = CSRFProtect(app)
 
-active_users = {}   # sid -> username
 users = {}          # sid -> {"username": ...}
 voice_users = {}    # sid -> username (users currently in the voice room)
 
@@ -59,8 +60,6 @@ def init_db():
     finally:
         db.close()
 
-init_db()
-
 def migrate_db():
     db = get_db()
     try:
@@ -71,8 +70,20 @@ def migrate_db():
     finally:
         db.close()
 
+def ensure_username_index():
+    db = get_db()
+    try:
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_nocase "
+                   "ON users(username COLLATE NOCASE)")
+        db.commit()
+    except sqlite3.DatabaseError:
+        pass  # existing accounts differ only by case; the register route still checks
+    finally:
+        db.close()
+
 init_db()
 migrate_db()
+ensure_username_index()
 
 # -------- LOGIN SYSTEM --------
 
@@ -152,31 +163,62 @@ def login():
         if user and check_password_hash(user[2], password):
             login_user(User(user[0], user[1]))
             return redirect("/chat")
+        return render_template("login.html", error="Invalid username or password."), 401
 
-    return render_template("login.html")
+    return render_template("login.html", registered=request.args.get("registered") == "1")
+
+USERNAME_RE = re.compile(r"[A-Za-z0-9_]{3,20}")   # no spaces: "/w name" whispers split on spaces
+RESERVED_USERNAMES = {"system", "guest", "admin"}   # names the server itself speaks as
+PASSWORD_MIN, PASSWORD_MAX = 8, 128
+
+def validate_registration(username, password, confirm):
+    """Return an error message, or None if the details are acceptable."""
+    if not USERNAME_RE.fullmatch(username):
+        return "Username must be 3-20 characters: letters, numbers and underscores only."
+    if username.lower() in RESERVED_USERNAMES:
+        return "That username is reserved."
+    if not PASSWORD_MIN <= len(password) <= PASSWORD_MAX:
+        return f"Password must be {PASSWORD_MIN}-{PASSWORD_MAX} characters."
+    if password != confirm:
+        return "Passwords do not match."
+    return None
 
 @app.route("/register", methods=["GET", "POST"])
 @limiter.limit("5 per minute")
 def register():
     if request.method == "POST":
-        username = request.form["username"]
-        password = generate_password_hash(request.form["password"])
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        confirm = request.form.get("confirm_password", "")
 
-        db = get_db()
-        try:
+        error = validate_registration(username, password, confirm)
+        status = 400
+
+        if not error:
+            db = get_db()
             try:
-                db.execute(
-                    "INSERT INTO users(username,password) VALUES (?,?)",
-                    (username, password)
-                )
-                db.commit()
-            except sqlite3.IntegrityError:
-                pass
-        finally:
-            db.close()
-        return redirect("/login")
+                taken = db.execute(
+                    "SELECT 1 FROM users WHERE lower(username)=lower(?)",
+                    (username,)
+                ).fetchone()
+                if taken:
+                    error, status = "That username is already taken.", 409
+                else:
+                    db.execute(
+                        "INSERT INTO users(username,password) VALUES (?,?)",
+                        (username, generate_password_hash(password))
+                    )
+                    db.commit()
+            except sqlite3.IntegrityError:  # lost a race with another signup
+                error, status = "That username is already taken.", 409
+            finally:
+                db.close()
 
-    return render_template("register.html")
+        if not error:
+            return redirect("/login?registered=1")
+        return render_template("register.html", error=error, username=username), status
+
+    return render_template("register.html", error=None, username="")
 
 @app.route("/chat")
 @login_required
@@ -314,7 +356,7 @@ def handle_voice_join():
     # The joining browser creates offers to existing members.
     socketio.emit(
         "voice_users",
-        [{"sid": sid, "username": username} for sid, username in voice_users.items()],
+        [{"sid": sid, "username": username} for sid, username in voice_users.items() if sid != request.sid],
         to=request.sid,
     )
     voice_users[request.sid] = current_user.username
@@ -344,6 +386,19 @@ def handle_voice_mute(data):
         skip_sid=request.sid,
     )
 
+@socketio.on("voice_camera")
+def handle_voice_camera(data):
+    """Broadcast a voice room member's camera on/off state."""
+    if not current_user.is_authenticated or request.sid not in voice_users:
+        return
+    if not isinstance(data, dict):
+        return
+    socketio.emit(
+        "voice_camera",
+        {"sid": request.sid, "on": bool(data.get("on"))},
+        skip_sid=request.sid,
+    )
+
 @socketio.on("voice_signal")
 def handle_voice_signal(data):
     """Relay WebRTC setup data only between authenticated room members."""
@@ -365,6 +420,8 @@ def handle_voice_signal(data):
 
 @socketio.on("message")
 def handle_message(data):
+    if not isinstance(data, dict) or not isinstance(data.get("message", ""), str):
+        return
     msg = data.get("message", "").strip()
     if len(msg) > 500:
         return

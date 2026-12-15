@@ -12,13 +12,33 @@
     <h2>REGISTER <span class="cursor">█</span></h2>
     <form method="POST">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input name="username" placeholder="Username" autocomplete="username">
-      <input name="password" type="password" placeholder="Password" autocomplete="new-password">
+      {% if error %}<p class="auth-error" role="alert">{{ error }}</p>{% endif %}
+      <input name="username" placeholder="Username (3-20: letters, numbers, _)" value="{{ username | default('') }}"
+             required minlength="3" maxlength="20" pattern="[A-Za-z0-9_]+"
+             title="3-20 letters, numbers or underscores" autocomplete="username">
+      <input id="pw" name="password" type="password" data-pw placeholder="Password (min 8 characters)"
+             required minlength="8" maxlength="128" autocomplete="new-password">
+      <input id="pw2" name="confirm_password" type="password" data-pw placeholder="Confirm password"
+             required maxlength="128" autocomplete="new-password">
+      <label class="show-pw"><input type="checkbox" id="showpw"> Show password</label>
       <button>Create Account</button>
     </form>
     <a href="/login">Already have an account? Login</a>
   </div>
 </div>
+
+<script>
+const pw = document.getElementById("pw");
+const pw2 = document.getElementById("pw2");
+function checkMatch() {
+    pw2.setCustomValidity(pw2.value && pw2.value !== pw.value ? "Passwords do not match" : "");
+}
+pw.addEventListener("input", checkMatch);
+pw2.addEventListener("input", checkMatch);
+document.getElementById("showpw").addEventListener("change", e => {
+    document.querySelectorAll("input[data-pw]").forEach(i => { i.type = e.target.checked ? "text" : "password"; });
+});
+</script>
 
 </body>
 </html>

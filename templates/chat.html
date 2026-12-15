@@ -9,17 +9,155 @@
     overflow-y: auto;
     padding: 10px;
 }
+ 
+/* ---- VIDEO CALL LAYOUT ---- */
+#app {
+    --pad: 20px;                                   /* same as body padding in style.css */
+    --video-w: min(58vw, calc(100vw - 440px));     /* chat always keeps >= 440px on desktop */
+    display: flex;
+    align-items: flex-start;
+    width: calc(100% + var(--pad) * 2);
+    margin: calc(var(--pad) * -1);                 /* cancel body padding so the pane sits flush with the window edge */
+}
+#chat-pane {
+    flex: 1 1 0;
+    min-width: 440px;
+    padding: var(--pad);
+    box-sizing: border-box;
+    position: relative;                            /* keeps the absolute-positioned Settings button inside the chat pane */
+}
+ 
+#video-pane {
+    flex: 0 0 auto;
+    width: 0;
+    height: 100vh;
+    height: 100dvh;
+    position: sticky;
+    top: 0;
+    z-index: 1;                 /* above the body::after scanline overlay, below the settings modal */
+    overflow: hidden;
+    visibility: hidden;
+    background: var(--bg-color, #000);
+    border-left: 1px solid var(--main-color, #00ff9c);
+    transition: width .35s ease, visibility 0s linear .35s;
+}
+#app.in-call #video-pane {
+    width: var(--video-w);
+    visibility: visible;
+    transition: width .35s ease, visibility 0s;
+}
+/* fixed inner width so tiles don't reflow while the pane animates open */
+#video-inner { width: var(--video-w); height: 100%; display: flex; flex-direction: column; }
+ 
+#video-grid {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    display: grid;
+    gap: 8px;
+    padding: 8px;
+    align-content: center;
+    justify-content: center;   /* column/row sizes are set by layoutVideoGrid() */
+}
+.tile {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    background: #0a0a0a;
+    border: 1px solid var(--main-color);
+    border-radius: 8px;
+    overflow: hidden;
+    transition: box-shadow .15s;
+}
+.tile video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tile.local video { transform: scaleX(-1); }
+.tile .avatar {
+    display: none;
+    position: absolute; top: 0; right: 0; bottom: 0; left: 0;
+    align-items: center; justify-content: center;
+    font-size: clamp(32px, 6vw, 64px);
+    color: var(--main-color, #00ff9c);
+}
+.tile.cam-off video { visibility: hidden; }
+.tile.cam-off .avatar { display: flex; }
+.tile-name {
+    position: absolute; left: 8px; bottom: 8px;
+    padding: 2px 8px; border-radius: 6px;
+    font-size: 13px; color: #fff; background: rgba(0, 0, 0, .6);
+}
+.tile-mic { position: absolute; right: 8px; top: 8px; font-size: 16px; }
+.tile.is-speaking {
+    outline: 2px solid var(--main-color);
+    box-shadow: 0 0 12px var(--main-color);
+}
+#call-controls {
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+    padding: 10px;
+    border-top: 1px solid var(--main-color);
+}
+.vc-chat-btn, #voice-show-call { display: none; }
+ 
+/* Phones / narrow windows: the call takes the whole screen, with a Chat toggle */
+@media (max-width: 800px) {
+    #app { --video-w: 100vw; }
+    #chat-pane { min-width: 0; }
+    #app.in-call #chat-pane { display: none; }
+    #app.in-call.chat-focus #chat-pane { display: flex; }
+    #app.in-call.chat-focus #video-pane { width: 0; visibility: hidden; }
+    .vc-chat-btn { display: inline-block; }
+    #app.in-call.chat-focus #voice-show-call { display: inline-block; }
+}
+@media (max-width: 600px) { #app { --pad: 10px; } }
+ 
+/* ---- FIT TO WINDOW: the page itself never scrolls (only the message log does) ---- */
+html, body { overflow: hidden; }
+body { margin: 0; }
+#app { height: 100vh; height: 100dvh; }
+#chat-pane {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+#chat-pane > br { display: none; }
+#chat-pane > * { flex: 0 0 auto; }
+#chat-pane h2 { margin: 0 0 4px; }
+#usercount { margin-bottom: 6px; }
+#voice-room { margin-top: 6px; }
+#voice-participants { max-height: 64px; overflow: hidden; }
+#chat-pane #chat-box {
+    flex: 1 1 0;           /* takes all remaining height */
+    height: auto;
+    min-height: 0;
+    max-height: none;
+}
+#chat-pane #input-area { flex: 0 0 auto; }
+.modal { overflow: auto; }
+ 
+/* Short windows (landscape phones, small laptops): tighten the header */
+@media (max-height: 640px) {
+    #chat-pane { padding-top: 8px; padding-bottom: 8px; }
+    #chat-pane h2 { font-size: 16px; }
+    #user-list-box { height: 30px; }
+    #voice-participants { display: none !important; }
+}
+@media (max-height: 480px) {
+    #user-list-box { display: none; }
+    #chat-pane #chat-box { margin-bottom: 6px; }
+}
 </style>
 <title>Chat Room</title>
 <meta name="csrf-token" content="{{ csrf_token() }}">
-
-
+ 
+ 
 </head>
-
+ 
 <body>
+<div id="app">
+<div id="chat-pane">
 <button id="openSettings" class="settings-btn">⚙ Settings</button>
 <h2>
-
+ 
 CHAT ROOM 
 <span class="cursor">█</span>
 </h2>
@@ -29,28 +167,30 @@ CHAT ROOM
     <b>Online Users:</b>
     <div id="user-list"></div>
 </div>
-
+ 
 <div id="voice-room" aria-label="Voice chat">
-    <button id="voice-toggle" type="button" aria-pressed="false">Join voice</button>
+    <button id="voice-toggle" type="button" aria-pressed="false">Join call</button>
     <button id="voice-mute" type="button" aria-pressed="false" disabled>🎤 Mute</button>
     <button id="voice-deafen" type="button" aria-pressed="false" disabled>🔊 Deafen</button>
+    <button id="voice-camera" type="button" aria-pressed="false" disabled>📷 Start camera</button>
+    <button id="voice-show-call" type="button">📹 Show call</button>
     <button id="voice-ptt-mode" type="button" aria-pressed="false" disabled>PTT: Off</button>
     <button id="voice-ptt-hold" type="button" style="display:none;">🎙️ Hold to talk</button>
     <span id="voice-status" role="status">Voice is off</span>
 </div>
 <div id="voice-participants" style="display:none;"></div>
-
+ 
 <br>
 <div id="settingsModal" class="modal">
-
+ 
   <div class="modal-content">
-
+ 
     <span id="closeSettings" class="close-btn">&times;</span>
-
+ 
     <h3>Settings</h3>
-
+ 
     <hr>
-
+ 
     <!-- Theme -->
     <div class="setting-group">
       <label>Theme Color:</label>
@@ -65,27 +205,27 @@ CHAT ROOM
 		<input type="range" id="scanlineOpacity" min="0" max="20" value="5" title="Opacity">
 		<button onclick="resetScanline()">Reset</button>
 	</div>
-
+ 
     <!-- Background Color -->
     <div class="setting-group">
       <label>Background Color:</label>
       <input type="color" id="bgPicker">
       <button onclick="resetBG()">Default</button>
     </div>
-
+ 
     <!-- Name Color -->
     <div class="setting-group">
       <label>Name Color:</label>
       <input type="color" id="nameColorPicker">
       <button onclick="resetNameColor()">Reset</button>
     </div>
-
+ 
     <!-- Toggles -->
     <div class="setting-group">
       <button id="animToggle"></button>
       <button id="notifToggle"></button>
     </div>
-
+ 
     <!-- Custom Background -->
     <div class="setting-group">
       <form action="/upload_background" method="POST" enctype="multipart/form-data">
@@ -95,41 +235,49 @@ CHAT ROOM
         <button id="bgToggle" type="button">Toggle Custom BG</button>
       </form>
     </div>
-
+ 
   </div>
 </div>
-
-
-
-
-
-
-
-</div>
 <br>
-
+ 
 <br>
 <br>
-
-
-
-
-
+ 
+ 
+ 
+ 
+ 
 <div id="chat-box"></div>
 	
 <div id="input-area">
     <textarea id="msg" placeholder="Type message..."></textarea>
     <button onclick="sendMsg()">Send</button>
 </div>
-
+ 
+</div><!-- /chat-pane -->
+ 
+<aside id="video-pane" aria-label="Video call">
+    <div id="video-inner">
+        <div id="video-grid"></div>
+        <div id="call-controls">
+            <button id="vc-mute" type="button" disabled>🎤 Mute</button>
+            <button id="vc-cam" type="button" disabled>📷 Start camera</button>
+            <button id="vc-deafen" type="button" disabled>🔊 Deafen</button>
+            <button id="vc-chat" type="button" class="vc-chat-btn">💬 Chat</button>
+            <button id="vc-leave" type="button">⏻ Leave</button>
+        </div>
+    </div>
+</aside>
+</div><!-- /app -->
+ 
 <script>
 const currentUser = "{{username}}";
-
+ 
 const socket = io();
-
+ 
 const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
 const serverSettings = {{ settings | tojson }};
-
+ 
 let currentSettings = Object.assign({
     chatColor: "#00ff9c",
     bgColor: "#000000",
@@ -139,7 +287,7 @@ let currentSettings = Object.assign({
     animationsPaused: false,
     bgEnabled: true
 }, serverSettings);
-
+ 
 function saveSettingsToServer() {
     fetch("/save_settings", {
         method: "POST",
@@ -150,61 +298,61 @@ function saveSettingsToServer() {
         body: JSON.stringify(currentSettings)
     }).catch(err => console.error("Failed to save settings:", err));
 }
-
+ 
 function updateSetting(key, value) {
     currentSettings[key] = value;
     saveSettingsToServer();
 }
-
-
-
+ 
+ 
+ 
 function escapeHTML(str) {
     const div = document.createElement("div");
     div.textContent = str;
     return div.innerHTML;
 }
-
+ 
 function sanitizeColor(color) {
     return /^#[0-9a-fA-F]{6}$/.test(color) ? color : "#ffffff";
 }
-
+ 
 let activeUsers = [];
 // ---- GLOBAL VARIABLES (MUST BE AT TOP) ----
 const modal = document.getElementById("settingsModal");
 const openBtn = document.getElementById("openSettings");
 const closeBtn = document.getElementById("closeSettings");
-
+ 
 openBtn.onclick = function() {
     modal.style.display = "block";
 };
-
+ 
 closeBtn.onclick = function() {
     modal.style.display = "none";
 };
-
+ 
 window.onclick = function(event) {
     if (event.target === modal) {
         modal.style.display = "none";
     }
 };
-
-
-
+ 
+ 
+ 
 const userBackground = "{{ background }}";
-
+ 
 if(userBackground && userBackground !== "None"){
     document.body.style.backgroundImage =
         `url("/static/uploads/${userBackground}")`;
     document.body.style.backgroundSize = "cover";
     document.body.style.backgroundAttachment = "fixed";
 }
-
-
-
+ 
+ 
+ 
 socket.emit("join", {
     username: "{{ username }}"
 });
-
+ 
 // ---- LIGHTWEIGHT AUDIO-ONLY VOICE CHAT ----
 // This uses direct WebRTC connections. It is intended for a few LAN users.
 const voiceButton = document.getElementById("voice-toggle");
@@ -214,6 +362,25 @@ const pttModeButton = document.getElementById("voice-ptt-mode");
 const pttHoldButton = document.getElementById("voice-ptt-hold");
 const voiceStatus = document.getElementById("voice-status");
 const voiceParticipantsBox = document.getElementById("voice-participants");
+const cameraButton = document.getElementById("voice-camera");
+const showCallButton = document.getElementById("voice-show-call");
+const appRoot = document.getElementById("app");
+const videoGrid = document.getElementById("video-grid");
+const vcMute = document.getElementById("vc-mute");
+const vcCam = document.getElementById("vc-cam");
+const vcDeafen = document.getElementById("vc-deafen");
+const vcChat = document.getElementById("vc-chat");
+const vcLeave = document.getElementById("vc-leave");
+const videoTiles = new Map();   // sid/"self" -> tile element
+const peerStreams = new Map();  // sid -> MediaStream from that peer
+let cameraOn = false;
+let localVideoTrack = null;   // only exists while the camera is on
+let localVideoStream = null;  // local preview for the self tile
+let cameraBusy = false;
+// Mesh calls upload one copy of your video per participant, so keep it modest.
+// Raise these if everyone has good upstream bandwidth.
+const VIDEO_CONSTRAINTS = { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 } };
+const VIDEO_MAX_BITRATE = 600_000; // bits/second per peer
 const voicePeers = new Map();
 const voiceParticipants = new Map(); // sid -> { username, muted }
 let localVoiceStream = null;
@@ -225,18 +392,18 @@ let pttEnabled = false;
 const PTT_KEY = "KeyV";
 let rtcConfig = { iceServers: [{ urls: ["stun:stun.cloudflare.com:3478"] }] };
 let wakeLock = null;
-
+ 
 // Web Audio graph: lets us apply per-peer volume and detect who's talking.
 let audioCtx = null;
 const voiceAudioNodes = new Map(); // sid/"self" -> { source, gain, analyser, data, speaking }
 let talkingCheckHandle = null;
 const SPEAKING_THRESHOLD = 12; // 0-255 scale, tuned for typical mic gain
-
+ 
 function ensureAudioCtx() {
     if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     return audioCtx;
 }
-
+ 
 function attachAnalyser(sid, sourceNode) {
     const ctx = ensureAudioCtx();
     const analyser = ctx.createAnalyser();
@@ -246,7 +413,7 @@ function attachAnalyser(sid, sourceNode) {
     const existing = voiceAudioNodes.get(sid) || {};
     voiceAudioNodes.set(sid, { ...existing, analyser, data, speaking: false });
 }
-
+ 
 function startTalkingLoop() {
     if (talkingCheckHandle) return;
     const tick = () => {
@@ -266,23 +433,23 @@ function startTalkingLoop() {
     };
     talkingCheckHandle = requestAnimationFrame(tick);
 }
-
+ 
 function stopTalkingLoop() {
     if (talkingCheckHandle) cancelAnimationFrame(talkingCheckHandle);
     talkingCheckHandle = null;
 }
-
+ 
 function setPeerVolume(sid, volume) {
     const node = voiceAudioNodes.get(sid);
     if (node && node.gain) node.gain.gain.value = volume;
     const participant = voiceParticipants.get(sid);
     if (participant) participant.volume = volume;
 }
-
+ 
 function setVoiceStatus(text) {
     voiceStatus.textContent = text;
 }
-
+ 
 async function acquireWakeLock() {
     if (!("wakeLock" in navigator)) return; // unsupported (e.g. iOS Safari)
     try {
@@ -294,7 +461,7 @@ async function acquireWakeLock() {
         console.warn("Wake lock request failed:", error);
     }
 }
-
+ 
 async function releaseWakeLock() {
     try {
         await wakeLock?.release();
@@ -303,10 +470,147 @@ async function releaseWakeLock() {
     }
     wakeLock = null;
 }
-
+ 
+async function getLocalMedia() {
+    // Audio only: the camera isn't touched (and its light stays off) until you press Start camera.
+    return await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+}
+ 
+async function capVideoBitrate(sender) {
+    try {
+        const params = sender.getParameters();
+        if (!params.encodings || !params.encodings.length) params.encodings = [{}];
+        params.encodings[0].maxBitrate = VIDEO_MAX_BITRATE;
+        await sender.setParameters(params);
+    } catch (error) {
+        console.warn("Could not cap video bitrate:", error);
+    }
+}
+ 
+function stopLocalVideo() {
+    localVideoTrack?.stop();   // releases the camera, so the hardware light turns off
+    localVideoTrack = null;
+    localVideoStream = null;
+}
+ 
+// Every peer connection reserves a video slot at setup, so switching the camera
+// on/off is just replaceTrack(): no renegotiation and no glare between peers.
+function attachVideoSender(state, sender) {
+    state.videoSender = sender;
+    capVideoBitrate(sender);
+    if (localVideoTrack) sender.replaceTrack(localVideoTrack).catch(() => {});
+}
+ 
+async function setCamera(on) {
+    if (cameraBusy) return;
+    cameraBusy = true;
+    try {
+        if (on && !localVideoTrack) {
+            try {
+                const cam = await navigator.mediaDevices.getUserMedia({ video: VIDEO_CONSTRAINTS, audio: false });
+                if (!inVoiceRoom) { cam.getTracks().forEach(t => t.stop()); return; }
+                localVideoTrack = cam.getVideoTracks()[0];
+                localVideoStream = new MediaStream([localVideoTrack]);
+                localVideoTrack.addEventListener("ended", () => { if (cameraOn) setCamera(false); });
+            } catch (error) {
+                console.warn("Camera unavailable:", error);
+                setVoiceStatus("Camera unavailable or permission denied.");
+                on = false;
+            }
+        }
+        if (!on) stopLocalVideo();
+        cameraOn = on;
+        voicePeers.forEach(state => {
+            state.videoSender?.replaceTrack(on ? localVideoTrack : null).catch(() => {});
+        });
+        cameraButton.textContent = on ? "📷 Stop camera" : "📷 Start camera";
+        cameraButton.setAttribute("aria-pressed", on ? "false" : "true");
+        cameraButton.disabled = !inVoiceRoom;
+        const self = voiceParticipants.get("self");
+        if (self) self.camOff = !on;
+        renderVoiceParticipants();
+        syncCallControls();
+        socket.emit("voice_camera", { on });
+    } finally {
+        cameraBusy = false;
+    }
+}
+ 
+// Keeps the buttons in the video pane in sync with the voice-room buttons.
+function syncCallControls() {
+    vcMute.textContent = muteButton.textContent;
+    vcMute.disabled = muteButton.disabled;
+    vcDeafen.textContent = deafenButton.textContent;
+    vcDeafen.disabled = deafenButton.disabled;
+    vcCam.textContent = cameraButton.textContent;
+    vcCam.disabled = cameraButton.disabled;
+}
+ 
+// Picks the column count that makes 16:9 tiles as large as possible while
+// everything still fits inside the pane, whatever shape the window is.
+function layoutVideoGrid() {
+    const n = videoTiles.size;
+    if (!n) return;
+    const cs = getComputedStyle(videoGrid);
+    const gap = parseFloat(cs.columnGap) || 8;
+    const W = videoGrid.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const H = videoGrid.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    if (W <= 0 || H <= 0) return;
+    let best = { w: 0, cols: 1 };
+    for (let cols = 1; cols <= n; cols++) {
+        const rows = Math.ceil(n / cols);
+        const w = Math.min((W - gap * (cols - 1)) / cols, ((H - gap * (rows - 1)) / rows) * 16 / 9);
+        if (w > best.w) best = { w, cols };
+    }
+    const w = Math.max(1, Math.floor(best.w));
+    videoGrid.style.gridTemplateColumns = `repeat(${best.cols}, ${w}px)`;
+    videoGrid.style.gridAutoRows = `${Math.floor(w * 9 / 16)}px`;
+}
+new ResizeObserver(layoutVideoGrid).observe(videoGrid);
+ 
+// Creates/updates one tile per voice participant. Tiles are updated in place
+// (never rebuilt with innerHTML) so the <video> elements keep playing.
+function syncVideoTiles() {
+    for (const [sid, tile] of videoTiles) {
+        if (!voiceParticipants.has(sid)) {
+            tile.remove();
+            videoTiles.delete(sid);
+        }
+    }
+    voiceParticipants.forEach((p, sid) => {
+        let tile = videoTiles.get(sid);
+        if (!tile) {
+            tile = document.createElement("div");
+            tile.className = "tile" + (sid === "self" ? " local" : "");
+            tile.innerHTML = '<video autoplay playsinline></video>' +
+                '<div class="avatar"></div><span class="tile-name"></span><span class="tile-mic"></span>';
+            // Audio is played through the Web Audio graph (for volume sliders),
+            // so the video element itself must always stay muted.
+            tile.querySelector("video").muted = true;
+            if (sid === "self") videoGrid.prepend(tile);
+            else videoGrid.appendChild(tile);
+            videoTiles.set(sid, tile);
+        }
+        const video = tile.querySelector("video");
+        const stream = sid === "self" ? localVideoStream : peerStreams.get(sid);
+        if (video.srcObject !== (stream || null)) video.srcObject = stream || null;
+ 
+        const hasVideo = !!stream && stream.getVideoTracks().length > 0;
+        const node = voiceAudioNodes.get(sid);
+        tile.classList.toggle("cam-off", !hasVideo || !!p.camOff);
+        tile.classList.toggle("is-muted", !!p.muted);
+        tile.classList.toggle("is-speaking", !p.muted && !!node && !!node.speaking);
+        tile.querySelector(".tile-name").textContent = p.username;
+        tile.querySelector(".avatar").textContent = (p.username || "?").trim().charAt(0).toUpperCase();
+        tile.querySelector(".tile-mic").textContent = p.muted ? "🔇" : "";
+    });
+    layoutVideoGrid();
+}
+ 
 let sliderBeingDragged = false;
-
+ 
 function renderVoiceParticipants() {
+    syncVideoTiles();
     if (sliderBeingDragged) return; // don't blow away the slider mid-drag
     if (voiceParticipants.size === 0) {
         voiceParticipantsBox.style.display = "none";
@@ -329,7 +633,7 @@ function renderVoiceParticipants() {
             ${slider}
         </div>`;
     }).join("");
-
+ 
     voiceParticipantsBox.querySelectorAll(".voice-volume-slider").forEach(slider => {
         slider.addEventListener("pointerdown", () => { sliderBeingDragged = true; });
         slider.addEventListener("pointerup", () => { sliderBeingDragged = false; });
@@ -338,7 +642,7 @@ function renderVoiceParticipants() {
         });
     });
 }
-
+ 
 function setMuted(muted) {
     if (!localVoiceStream) return;
     isMuted = muted;
@@ -351,22 +655,23 @@ function setMuted(muted) {
         voiceParticipants.get("self").muted = muted;
         renderVoiceParticipants();
     }
+    syncCallControls();
     socket.emit("voice_mute", { muted });
 }
-
+ 
 function setDeafened(deafened) {
     if (!inVoiceRoom) return;
     isDeafened = deafened;
-
+ 
     voiceAudioNodes.forEach((node, sid) => {
         if (!node.gain) return;
         const targetVolume = deafened ? 0 : (voiceParticipants.get(sid)?.volume ?? 1);
         node.gain.gain.value = targetVolume;
     });
-
+ 
     deafenButton.textContent = deafened ? "🔇 Undeafen" : "🔊 Deafen";
     deafenButton.setAttribute("aria-pressed", deafened ? "true" : "false");
-
+ 
     if (deafened) {
         mutedBeforeDeafen = isMuted;
         if (!isMuted) setMuted(true);
@@ -375,8 +680,9 @@ function setDeafened(deafened) {
         muteButton.disabled = pttEnabled; // PTT still controls mute directly
         if (!pttEnabled && !mutedBeforeDeafen) setMuted(false);
     }
+    syncCallControls();
 }
-
+ 
 function setPTT(enabled) {
     pttEnabled = enabled;
     pttModeButton.textContent = enabled ? "PTT: On" : "PTT: Off";
@@ -386,8 +692,9 @@ function setPTT(enabled) {
     if (enabled) {
         setMuted(true); // PTT starts muted; holding the button/V key unmutes
     }
+    syncCallControls();
 }
-
+ 
 document.addEventListener("keydown", (e) => {
     if (!inVoiceRoom || !pttEnabled || isDeafened) return;
     if (e.code !== PTT_KEY || e.repeat) return;
@@ -395,13 +702,13 @@ document.addEventListener("keydown", (e) => {
     if (target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT")) return;
     setMuted(false);
 });
-
+ 
 document.addEventListener("keyup", (e) => {
     if (!inVoiceRoom || !pttEnabled || isDeafened) return;
     if (e.code !== PTT_KEY) return;
     setMuted(true);
 });
-
+ 
 // Touch/mouse press-and-hold on the PTT button itself, so it works on
 // touchscreens and TV remotes where there's no physical "V" key to hold.
 function pttPressStart(e) {
@@ -419,22 +726,31 @@ pttHoldButton.addEventListener("mouseup", pttPressEnd);
 pttHoldButton.addEventListener("mouseleave", pttPressEnd);
 pttHoldButton.addEventListener("touchend", pttPressEnd);
 pttHoldButton.addEventListener("touchcancel", pttPressEnd);
-
+ 
 function sendVoiceSignal(target, signal) {
     socket.emit("voice_signal", { target, signal });
 }
-
+ 
 async function getVoicePeer(peerId, makeOffer) {
     if (voicePeers.has(peerId)) return voicePeers.get(peerId);
-
+ 
     const state = { pc: new RTCPeerConnection(rtcConfig), pendingCandidates: [] };
     voicePeers.set(peerId, state);
     localVoiceStream.getTracks().forEach(track => state.pc.addTrack(track, localVoiceStream));
-
+    if (makeOffer) {
+        const videoTx = state.pc.addTransceiver("video", { direction: "sendrecv", streams: [localVoiceStream] });
+        attachVideoSender(state, videoTx.sender);
+    }
+ 
     state.pc.onicecandidate = ({ candidate }) => {
         if (candidate) sendVoiceSignal(peerId, { type: "candidate", candidate });
     };
-    state.pc.ontrack = ({ streams }) => {
+    state.pc.ontrack = ({ track, streams }) => {
+        // ontrack fires once per track (audio, then video). Video only feeds the
+        // tile; the audio graph below must be built exactly once or you hear echoes.
+        peerStreams.set(peerId, streams[0]);
+        syncVideoTiles();
+        if (track.kind !== "audio") return;
         const ctx = ensureAudioCtx();
         let audio = document.getElementById(`voice-audio-${peerId}`);
         if (!audio) {
@@ -448,7 +764,7 @@ async function getVoicePeer(peerId, makeOffer) {
             document.body.appendChild(audio);
         }
         audio.srcObject = streams[0];
-
+ 
         const source = ctx.createMediaStreamSource(streams[0]);
         const gain = ctx.createGain();
         gain.gain.value = isDeafened ? 0 : (voiceParticipants.get(peerId)?.volume ?? 1);
@@ -462,7 +778,7 @@ async function getVoicePeer(peerId, makeOffer) {
     state.pc.onconnectionstatechange = () => {
         if (["failed", "closed", "disconnected"].includes(state.pc.connectionState)) closeVoicePeer(peerId);
     };
-
+ 
     if (makeOffer) {
         const offer = await state.pc.createOffer();
         await state.pc.setLocalDescription(offer);
@@ -470,13 +786,13 @@ async function getVoicePeer(peerId, makeOffer) {
     }
     return state;
 }
-
+ 
 async function addQueuedCandidates(state) {
     while (state.pendingCandidates.length) {
         await state.pc.addIceCandidate(state.pendingCandidates.shift());
     }
 }
-
+ 
 function closeVoicePeer(peerId) {
     const state = voicePeers.get(peerId);
     if (state) state.pc.close();
@@ -490,9 +806,10 @@ function closeVoicePeer(peerId) {
     }
     voiceAudioNodes.delete(peerId);
     voiceParticipants.delete(peerId);
+    peerStreams.delete(peerId);
     renderVoiceParticipants();
 }
-
+ 
 async function joinVoiceRoom() {
     try {
         setVoiceStatus("Preparing voice connection…");
@@ -501,24 +818,26 @@ async function joinVoiceRoom() {
             const config = await response.json();
             if (Array.isArray(config.iceServers)) rtcConfig = config;
         }
-        localVoiceStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        localVoiceStream = await getLocalMedia();
         ensureAudioCtx();
         if (audioCtx.state === "suspended") await audioCtx.resume();
-
+ 
         // Analyse our own mic so we can show ourselves as "speaking" too.
         const localSource = audioCtx.createMediaStreamSource(localVoiceStream);
         attachAnalyser("self", localSource);
         startTalkingLoop();
-
+ 
         inVoiceRoom = true;
-        voiceButton.textContent = "Leave voice";
+        voiceButton.textContent = "Leave call";
         voiceButton.setAttribute("aria-pressed", "true");
         muteButton.disabled = false;
         deafenButton.disabled = false;
         pttModeButton.disabled = false;
-        voiceParticipants.set("self", { username: currentUser + " (you)", muted: false });
+        voiceParticipants.set("self", { username: currentUser + " (you)", muted: false, camOff: true });
+        appRoot.classList.add("in-call");   // slides the video pane in
         setMuted(false);
-        setVoiceStatus("Joining voice room…");
+        setCamera(false);   // camera starts off; press Start camera to turn it on
+        setVoiceStatus("Joining call…");
         acquireWakeLock();
         socket.emit("voice_join");
     } catch (error) {
@@ -526,12 +845,13 @@ async function joinVoiceRoom() {
         console.error("Voice chat microphone error:", error);
     }
 }
-
+ 
 function leaveVoiceRoom() {
     if (!inVoiceRoom) return;
     socket.emit("voice_leave");
     releaseWakeLock();
     [...voicePeers.keys()].forEach(closeVoicePeer);
+    stopLocalVideo();
     localVoiceStream?.getTracks().forEach(track => track.stop());
     localVoiceStream = null;
     const selfNode = voiceAudioNodes.get("self");
@@ -540,7 +860,7 @@ function leaveVoiceRoom() {
     voiceAudioNodes.delete("self");
     stopTalkingLoop();
     inVoiceRoom = false;
-    voiceButton.textContent = "Join voice";
+    voiceButton.textContent = "Join call";
     voiceButton.setAttribute("aria-pressed", "false");
     isMuted = false;
     muteButton.textContent = "🎤 Mute";
@@ -556,16 +876,31 @@ function leaveVoiceRoom() {
     pttModeButton.disabled = true;
     pttHoldButton.style.display = "none";
     voiceParticipants.clear();
+    peerStreams.clear();
+    cameraOn = false;
+    cameraButton.disabled = true;
+    cameraButton.textContent = "📷 Start camera";
+    appRoot.classList.remove("in-call", "chat-focus");
     renderVoiceParticipants();
+    syncCallControls();
     setVoiceStatus("Voice is off");
 }
-
+ 
 voiceButton.addEventListener("click", () => inVoiceRoom ? leaveVoiceRoom() : joinVoiceRoom());
 muteButton.addEventListener("click", () => setMuted(!isMuted));
 deafenButton.addEventListener("click", () => setDeafened(!isDeafened));
 pttModeButton.addEventListener("click", () => setPTT(!pttEnabled));
+cameraButton.addEventListener("click", () => setCamera(!cameraOn));
+showCallButton.addEventListener("click", () => appRoot.classList.remove("chat-focus"));
+ 
+// Buttons inside the video pane
+vcMute.addEventListener("click", () => { if (!muteButton.disabled) setMuted(!isMuted); });
+vcCam.addEventListener("click", () => { if (!cameraButton.disabled) setCamera(!cameraOn); });
+vcDeafen.addEventListener("click", () => setDeafened(!isDeafened));
+vcLeave.addEventListener("click", leaveVoiceRoom);
+vcChat.addEventListener("click", () => appRoot.classList.add("chat-focus")); // phones only
 window.addEventListener("beforeunload", leaveVoiceRoom);
-
+ 
 // Mobile browsers suspend the wake lock and can silently kill the mic/peer
 // connections while the tab is backgrounded. When the tab comes back to the
 // foreground, re-acquire the wake lock and, if voice looks broken, rejoin.
@@ -574,53 +909,58 @@ document.addEventListener("visibilitychange", async () => {
     acquireWakeLock();
     await rejoinVoiceIfBroken();
 });
-
+ 
 // The underlying Socket.IO transport can also drop on its own (flaky mobile
 // data) even while the tab stays foregrounded; rejoin the voice room once
 // the socket reconnects, since the server has no memory of us wanting back in.
 socket.on("connect", async () => {
     if (inVoiceRoom) await rejoinVoiceIfBroken(true);
 });
-
+ 
 async function rejoinVoiceIfBroken(forceRejoin) {
     const micTrack = localVoiceStream?.getAudioTracks()[0];
     const micDead = !micTrack || micTrack.readyState === "ended";
     const allPeersDead = voicePeers.size > 0 &&
         [...voicePeers.values()].every(state =>
             ["failed", "closed", "disconnected"].includes(state.pc.connectionState));
-
+ 
     if (!forceRejoin && !micDead && !allPeersDead) return;
-
+ 
     setVoiceStatus("Reconnecting voice…");
     const wasMuted = isMuted;
     const wasDeafened = isDeafened;
     const wasPTT = pttEnabled;
+    const wasCamOn = cameraOn;
     leaveVoiceRoom();
     await joinVoiceRoom();
     if (wasPTT) setPTT(true);
     if (wasDeafened) setDeafened(true);
     else if (wasMuted) setMuted(true);
+    if (wasCamOn) setCamera(true);
 }
-
+ 
 socket.on("voice_users", async (members) => {
     if (!inVoiceRoom) return;
     setVoiceStatus(members.length ? "Connecting to voice…" : "Waiting for others to join");
     for (const member of members) {
-        voiceParticipants.set(member.sid, { username: member.username, muted: false });
+        voiceParticipants.set(member.sid, { username: member.username, muted: false, camOff: true });
         await getVoicePeer(member.sid, true);
     }
     renderVoiceParticipants();
 });
-
+ 
 socket.on("voice_user_joined", ({ sid, username }) => {
     if (inVoiceRoom) {
-        voiceParticipants.set(sid, { username, muted: false });
+        voiceParticipants.set(sid, { username, muted: false, camOff: true });
         renderVoiceParticipants();
         setVoiceStatus("Voice connected");
+        // Tell the newcomer our current state (the server keeps none).
+        socket.emit("voice_mute", { muted: isMuted });
+        socket.emit("voice_camera", { on: cameraOn });
     }
 });
 socket.on("voice_user_left", ({ sid }) => closeVoicePeer(sid));
-
+ 
 socket.on("voice_mute", ({ sid, muted }) => {
     const participant = voiceParticipants.get(sid);
     if (participant) {
@@ -628,12 +968,27 @@ socket.on("voice_mute", ({ sid, muted }) => {
         renderVoiceParticipants();
     }
 });
-
+ 
+socket.on("voice_camera", ({ sid, on }) => {
+    const participant = voiceParticipants.get(sid);
+    if (participant) {
+        participant.camOff = !on;
+        renderVoiceParticipants();
+    }
+});
+ 
 socket.on("voice_signal", async ({ from, signal }) => {
     if (!inVoiceRoom) return;
     const state = await getVoicePeer(from, false);
     if (signal.type === "offer") {
         await state.pc.setRemoteDescription(signal.sdp);
+        // The offerer reserved a video m-line; take it over so we can send video back.
+        const videoTx = state.pc.getTransceivers().find(t => t.receiver.track.kind === "video");
+        if (videoTx && !state.videoSender) {
+            videoTx.direction = "sendrecv";
+            try { videoTx.sender.setStreams(localVoiceStream); } catch (error) { /* older browsers */ }
+            attachVideoSender(state, videoTx.sender);
+        }
         await addQueuedCandidates(state);
         const answer = await state.pc.createAnswer();
         await state.pc.setLocalDescription(answer);
@@ -648,81 +1003,81 @@ socket.on("voice_signal", async ({ from, signal }) => {
         else state.pendingCandidates.push(signal.candidate);
     }
 });
-
+ 
 let notificationsEnabled = false; // in-memory only, resets on reload (no localStorage)
-
+ 
 let savedNameColor = currentSettings.nameColor;
-
+ 
 socket.on("user_count", function(count){
     document.getElementById("usercount").innerText =
         "Active Users: " + count;
 });
-
-
+ 
+ 
 socket.on("user_list", function(users){
-
+ 
     activeUsers = users; // needed for tab autocomplete
-
+ 
     let listBox = document.getElementById("user-list");
     listBox.innerHTML = "";
-
+ 
     users.forEach(user => {
         listBox.innerHTML += '<div class="user-item">' + user + '</div>';
     });
-
+ 
 });
-
-
-
-
-
+ 
+ 
+ 
+ 
+ 
 function scrollToBottom() {
     let box = document.getElementById("chat-box");
     box.scrollTop = box.scrollHeight;
 }
-
+ 
 const highlightWords = [
 ];
-
+ 
 function highlightText(message) {
-
+ 
     highlightWords.forEach(word => {
-
+ 
         let regex = new RegExp("\\b(" + word + ")\\b", "gi");
-
+ 
         message = message.replace(
             regex,
             '<span class="highlight">$1</span>'
         );
     });
-
+ 
     return message;
 }
-
-
-
-
-
+ 
+ 
+ 
+ 
+ 
 socket.on("message", function(data){
-
+ 
     let box = document.getElementById("chat-box");
-
+ 
     let messageClass = "msg-line";
     let whisperLabel = "";
-
+ 
     if (data.whisper) {
-
+ 
         if (
             data.username.toLowerCase() !== currentUser.toLowerCase() &&
             data.to.toLowerCase() !== currentUser.toLowerCase()
         ) {
             return;
         }
-
+ 
         messageClass = "msg-line whisper-msg";
         whisperLabel = "🔒 (whisper) ";
     }
-
+ 
     box.innerHTML += `
     <div class="${messageClass}">
         [${escapeHTML(data.time)}] 
@@ -732,9 +1087,9 @@ socket.on("message", function(data){
         ${whisperLabel}${escapeHTML(data.message)}
     </div>
     `;
-
+ 
     scrollToBottom();
-
+ 
     if (
         notificationsEnabled &&
         document.hidden &&
@@ -746,49 +1101,49 @@ socket.on("message", function(data){
             icon: "/static/favicon.ico"
         });
     }
-
+ 
 });
-
-
-
-
+ 
+ 
+ 
+ 
 function sendMsg(){
     console.log("SEND BUTTON CLICKED");
-
+ 
     let input = document.getElementById("msg");
-
+ 
     if(input.value.trim() === "") return;
-
+ 
     socket.emit("message", {
         username: "{{username}}",
         message: input.value,
         color: savedNameColor
     });
-
+ 
     input.value = "";
     input.style.height = "50px";
 }
-
+ 
 // Enter = send (Shift+Enter = newline)
 document.getElementById("msg").addEventListener("keydown", function(e){
-
+ 
     if(e.key === "Enter" && !e.shiftKey){
         e.preventDefault();
         sendMsg();
     }
-
+ 
 });
-
-
-
+ 
+ 
+ 
 document.getElementById("msg").addEventListener("keydown", function(e){
-
+ 
     if (e.key === "Tab") {
         e.preventDefault();
-
+ 
         let input = this.value;
         let words = input.split(" ");
-
+ 
         // --------------------
         // COMMAND AUTOCOMPLETE
         // --------------------
@@ -796,83 +1151,83 @@ document.getElementById("msg").addEventListener("keydown", function(e){
             this.value = "/w ";
             return;
         }
-
+ 
         // --------------------
         // USERNAME CYCLING
         // --------------------
         if (words[0] === "/w" && words.length >= 2) {
-
+ 
             let partialName = words[1];
-
+ 
             // If new query, rebuild match list
             if (partialName !== lastTabQuery) {
-
+ 
                 tabMatches = activeUsers.filter(user =>
                     user.toLowerCase().startsWith(partialName.toLowerCase())
                 );
-
+ 
                 tabIndex = 0;
                 lastTabQuery = partialName;
             }
-
+ 
             if (tabMatches.length > 0) {
-
+ 
                 // Cycle through matches
                 let match = tabMatches[tabIndex];
-
+ 
                 this.value = "/w " + match + " ";
-
+ 
                 tabIndex = (tabIndex + 1) % tabMatches.length;
             }
         }
     }
 });
-
-
+ 
+ 
 let tabMatches = [];
 let tabIndex = 0;
 let lastTabQuery = "";
-
+ 
 // Auto-grow textarea
 const msgBox = document.getElementById("msg");
-
+ 
 msgBox.addEventListener("input", function(){
-
+ 
     this.style.height = "auto";        // reset height
     this.style.height = this.scrollHeight + "px";   // grow to fit text
-
+ 
 });
-
-
-
-
-
+ 
+ 
+ 
+ 
+ 
 // Load saved color
 document.documentElement.style.setProperty("--main-color", currentSettings.chatColor);
 document.getElementById("colorPicker").value = currentSettings.chatColor;
-
+ 
 document.getElementById("colorPicker").addEventListener("input", function(e){
     let color = e.target.value;
     document.documentElement.style.setProperty("--main-color", color);
     updateSetting("chatColor", color);
 });
-
+ 
 function resetColor(){
     let defaultColor = "#00ff9c";
     document.documentElement.style.setProperty("--main-color", defaultColor);
     document.getElementById("colorPicker").value = defaultColor;
     updateSetting("chatColor", defaultColor);
 }
-
+ 
 // Load saved background
 document.documentElement.style.setProperty("--bg-color", currentSettings.bgColor);
 document.getElementById("bgPicker").value = currentSettings.bgColor;
-
+ 
 // Background toggle — persisted via currentSettings -> /save_settings
 let bgEnabled = currentSettings.bgEnabled !== false;
-
+ 
 const bgToggle = document.getElementById("bgToggle");
-
+ 
 function applyBackgroundState() {
     if(!bgEnabled){
         document.body.style.backgroundImage = "none";
@@ -887,40 +1242,40 @@ function applyBackgroundState() {
         bgToggle.textContent = "Disable Custom Background";
     }
 }
-
+ 
 applyBackgroundState();
-
+ 
 bgToggle.addEventListener("click", function(){
     bgEnabled = !bgEnabled;
     applyBackgroundState();
     updateSetting("bgEnabled", bgEnabled);
 });
-
+ 
 document.getElementById("bgPicker").addEventListener("input", function(e){
     let color = e.target.value;
     document.documentElement.style.setProperty("--bg-color", color);
     updateSetting("bgColor", color);
 });
-
+ 
 function resetBG(){
     let defaultBG = "#000000";
     document.documentElement.style.setProperty("--bg-color", defaultBG);
     document.getElementById("bgPicker").value = defaultBG;
     updateSetting("bgColor", defaultBG);
 }
-
+ 
 // Load saved name color
-
-
+ 
+ 
 document.getElementById("nameColorPicker").value = savedNameColor;
-
+ 
 // Save when changed
 document.getElementById("nameColorPicker").addEventListener("input", function(e){
     let color = e.target.value;
     savedNameColor = color;
     updateSetting("nameColor", color);
 });
-
+ 
 // Reset button
 function resetNameColor(){
     let defaultColor = "#00ff9c";
@@ -928,27 +1283,27 @@ function resetNameColor(){
     savedNameColor = defaultColor;
     updateSetting("nameColor", defaultColor);
 }
-
+ 
 // Animation control (in-memory, no localStorage)
 const chatBox = document.getElementById('chat-box');
 const cursor = document.querySelector('.cursor');
 const toggleBtn = document.getElementById('animToggle');
-
+ 
 const notifBtn = document.getElementById("notifToggle");
-
+ 
 // Load saved preference
-
-
+ 
+ 
 function updateNotifButton() {
     notifBtn.textContent = notificationsEnabled
         ? "Disable Notifications"
         : "Enable Notifications";
 }
-
+ 
 updateNotifButton();
-
+ 
 notifBtn.addEventListener("click", async () => {
-
+ 
     if (!notificationsEnabled) {
         // Ask permission first
         const permission = await Notification.requestPermission();
@@ -957,16 +1312,16 @@ notifBtn.addEventListener("click", async () => {
             return;
         }
     }
-
+ 
     notificationsEnabled = !notificationsEnabled;
     updateNotifButton();
 });
-
-
-
+ 
+ 
+ 
 // Persisted via currentSettings -> /save_settings, same as theme colors
 let animationsPaused = Boolean(currentSettings.animationsPaused);
-
+ 
 function updateAnimationState() {
     if (animationsPaused) {
         chatBox.style.animationPlayState = 'paused';
@@ -978,20 +1333,20 @@ function updateAnimationState() {
         toggleBtn.textContent = 'Stop Animations';
     }
 }
-
+ 
 // Apply saved state immediately
 updateAnimationState();
-
+ 
 toggleBtn.addEventListener('click', () => {
     animationsPaused = !animationsPaused;
     updateAnimationState();
     updateSetting("animationsPaused", animationsPaused);
 });
-
+ 
 // Load saved scanline settings
 let savedScanlineColor = currentSettings.scanlineColor;
 let savedScanlineOpacity = currentSettings.scanlineOpacity;
-
+ 
 function applyScanline() {
     // Convert hex + opacity slider (0-20 → 0.00-0.20) into rgba
     const hex = savedScanlineColor;
@@ -1003,24 +1358,24 @@ function applyScanline() {
         "--scanline-color", `rgba(${r},${g},${b},${a})`
     );
 }
-
+ 
 // Apply on load
 document.getElementById("scanlinePicker").value = savedScanlineColor;
 document.getElementById("scanlineOpacity").value = savedScanlineOpacity;
 applyScanline();
-
+ 
 document.getElementById("scanlinePicker").addEventListener("input", function(e) {
     savedScanlineColor = e.target.value;
     updateSetting("scanlineColor", savedScanlineColor);
     applyScanline();
 });
-
+ 
 document.getElementById("scanlineOpacity").addEventListener("input", function(e) {
     savedScanlineOpacity = e.target.value;
     updateSetting("scanlineOpacity", savedScanlineOpacity);
     applyScanline();
 });
-
+ 
 function resetScanline() {
     savedScanlineColor = "#00ff9c";
     savedScanlineOpacity = "5";
@@ -1030,11 +1385,12 @@ function resetScanline() {
     updateSetting("scanlineColor", savedScanlineColor);
     updateSetting("scanlineOpacity", savedScanlineOpacity);
 }
-
-
-
+ 
+ 
+ 
 </script>
-
-
+ 
+ 
 </body>
 </html>
+ 

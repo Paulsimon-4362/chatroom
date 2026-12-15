@@ -502,3 +502,35 @@ body::after {
     text-shadow: 0 0 6px var(--main-color);
     opacity: 1;
 }
+
+.auth-error {
+    color: #ff5555;
+    text-shadow: 0 0 6px #ff5555;
+    font-size: 13px;
+    margin: 8px 0 0;
+}
+
+.auth-ok {
+    color: var(--main-color);
+    text-shadow: 0 0 6px var(--main-color);
+    font-size: 13px;
+    margin: 8px 0 0;
+}
+
+.show-pw {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 6px;
+    font-size: 13px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.auth-box .show-pw input {
+    width: auto;
+    margin: 0;
+    padding: 0;
+    accent-color: var(--main-color);
+}
